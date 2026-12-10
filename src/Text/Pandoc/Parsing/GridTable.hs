@@ -39,11 +39,12 @@ import Text.Pandoc.Definition
 import Text.Pandoc.Parsing.Capabilities
 import Text.Pandoc.Parsing.General
 import Text.Pandoc.Sources
-import Text.Parsec (Stream (..), ParsecT, getPosition, optional, sepEndBy1,
-                    setPosition, try)
+import Text.Parsec (Stream (..), ParsecT, getPosition, many1, option,
+                    optional, sepEndBy1, setPosition, try, (<|>))
 import Data.Maybe (mapMaybe)
 import qualified Data.Text as T
 import qualified Text.GridTable as GT
+import Text.GridTable.Trace (traceLines)
 import qualified Text.Pandoc.Builder as B
 
 -- | Collection of components making up a Table block.
@@ -128,6 +129,30 @@ gridTableWith :: (Monad m, Monad mf, HasLastStrPosition st, HasReaderOptions st)
 gridTableWith blocks = fmap tableFromComponents <$>
   gridTableWith' NoNormalization blocks
 
+-- Like 'GT.gridTable', but takes each table line as one run.
+gridTableLines :: Monad m => ParsecT Sources st m (GT.ArrayTable [Text])
+gridTableLines = try $ do
+  firstLine <- (:) <$> char '+'
+                   <*> (mconcat <$> many1 gridPart)
+                   <* skipSpaces
+                   <* newline
+  lines' <- many1 tableLine
+  case traceLines (T.pack firstLine : lines') of
+    Nothing -> Prelude.fail "tracing failed"
+    Just gt -> return gt
+ where
+  gridPart = do
+    leftColon <- option id ((:) <$> char ':')
+    dashes <- many1 (char '-')
+    rightColon <- option id ((:) <$> char ':')
+    plus <- char '+'
+    return . leftColon . (dashes ++) . rightColon $ [plus]
+  tableLine = try $ do
+    c <- char '+' <|> char '|'
+    rest <- takeWhileP (\x -> x /= '\n' && x /= '\r')
+    _ <- newline
+    return $ T.stripEnd (T.cons c rest)
+
 -- | Like @'gridTableWith'@, but returns 'TableComponents' instead of a
 -- Table.
 gridTableWith' :: (Monad m, Monad mf,
@@ -137,7 +162,7 @@ gridTableWith' :: (Monad m, Monad mf,
                -> ParsecT Sources st m (mf TableComponents)
 gridTableWith' normalization blocks = do
   pos <- getPosition
-  tbl <- GT.gridTable <* optional blanklines
+  tbl <- gridTableLines <* optional blanklines
   let blkTbl = GT.mapCells
                (\lns -> parseFromString' (setPosition pos >> blocks)
                         . flip T.snoc '\n'  -- ensure proper block parsing
