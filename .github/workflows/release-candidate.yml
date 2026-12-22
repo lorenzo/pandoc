@@ -1,6 +1,8 @@
 name: Release candidate
 
-on: workflow_dispatch
+on:
+  push:
+    branches: ['smaller-windows-binary-rc']
 
 permissions:
   contents: read
@@ -116,11 +118,13 @@ jobs:
         key: ${{ steps.cabal-global.outputs.cache-primary-key }}
 
   windows-sign:
+    if: false
     needs: windows
     uses: ./.github/workflows/sign-windows.yml
     secrets: inherit
 
   macos:
+    if: false
 
     runs-on: macos-15-intel
 
