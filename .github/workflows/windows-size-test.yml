@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   size:
@@ -15,7 +16,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: ghc914-split, ghc: '9.14.2', split: true}
           - {name: ghc9125-split, ghc: '9.12.5', split: true}
     defaults:
       run:
@@ -53,8 +53,6 @@ jobs:
         }
         if [ '${{ matrix.split }}' = true ]; then
           link split-gc -optl-s -optl-Wl,--gc-sections
-          link split-gc-icf -optl-s -optl-Wl,--gc-sections -optl-Wl,--icf=all || echo "icf link failed"
-          link split-gc-safeicf -optl-s -optl-Wl,--gc-sections -optl-Wl,--icf=safe || echo "safe icf link failed"
         else
           link plain
           link strip -optl-s
@@ -65,8 +63,15 @@ jobs:
           echo "$(basename $f) $(stat -c %s $f) gzip $(gzip -9 -c $f | wc -c)"
         done | tee out/sizes.txt
         for f in out/*.exe; do echo "== $f"; objdump -h $f | awk '$2 ~ /^\./ {print $2, $3}'; done | tee out/sections.txt
+    - uses: actions/download-artifact@v7
+      with:
+        name: ghc910
+        run-id: '51182942745'
+        github-token: ${{ github.token }}
+        path: base
     - name: Compare conversions
       run: |
+        cp base/plain.exe out/ghc910.exe
         export SOURCE_DATE_EPOCH=1700000000
         for exe in out/*.exe; do
           n=$(basename $exe .exe)
@@ -94,5 +99,5 @@ jobs:
     - name: Test suite
       if: always() && matrix.split
       run: |
-        printf 'package *\n  ghc-options: -split-sections\npackage pandoc\n  ghc-options: -optl-s -optl-Wl,--gc-sections -optl-Wl,--icf=all\n' > cabal.project.local
-        cabal test $OPTS pandoc
+        printf 'package *\n  ghc-options: -split-sections\npackage pandoc\n  ghc-options: -optl-s -optl-Wl,--gc-sections\n' > cabal.project.local
+        cabal test $OPTS test-pandoc --test-show-details=direct
