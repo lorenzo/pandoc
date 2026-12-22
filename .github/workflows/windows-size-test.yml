@@ -15,9 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: ghc910, ghc: '9.10', split: false}
-          - {name: ghc912, ghc: '9.12.4', split: false}
-          - {name: ghc912-split, ghc: '9.12.4', split: true}
+          - {name: ghc914-split, ghc: '9.14.2', split: true}
+          - {name: ghc9125-split, ghc: '9.12.5', split: true}
     defaults:
       run:
         shell: bash
