@@ -82,7 +82,7 @@ jobs:
           wc -l out/$n.hashes
         done
         for t in 1 2 3; do for exe in out/*.exe; do
-          s=$(date +%s%N); for k in 1 2 3 4 5 6 7 8 9 10; do $exe MANUAL.txt -t html5 -o /dev/null; done
+          s=$(date +%s%N); for k in 1 2 3 4 5 6 7 8 9 10; do $exe MANUAL.txt -t html5 > /dev/null; done
           e=$(date +%s%N); echo "$(basename $exe) $(( (e-s)/10000000 )) ms"
         done; done | tee out/times.txt
     - uses: actions/upload-artifact@v7
@@ -92,7 +92,7 @@ jobs:
         path: out
         retention-days: 14
     - name: Test suite
-      if: matrix.split
+      if: always() && matrix.split
       run: |
         printf 'package *\n  ghc-options: -split-sections\npackage pandoc\n  ghc-options: -optl-s -optl-Wl,--gc-sections -optl-Wl,--icf=all\n' > cabal.project.local
         cabal test $OPTS pandoc
