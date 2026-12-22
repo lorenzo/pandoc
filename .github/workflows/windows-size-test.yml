@@ -1,0 +1,99 @@
+name: Windows size test
+
+on:
+  push:
+    branches: ['smaller-windows-binary-test']
+
+permissions:
+  contents: read
+
+jobs:
+  size:
+    runs-on: windows-2022
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: ghc910, ghc: '9.10', split: false}
+          - {name: ghc912, ghc: '9.12.4', split: false}
+          - {name: ghc912-split, ghc: '9.12.4', split: true}
+    defaults:
+      run:
+        shell: bash
+    env:
+      OPTS: --enable-tests -fembed_data_files -fserver -flua
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install ghc
+      shell: pwsh
+      run: |
+        ghcup install ghc --set ${{ matrix.ghc }}
+        ghcup install cabal --set 3.18.2.0
+    - name: Build and link variants
+      run: |
+        cabal update
+        ghc --numeric-version
+        ghc --info | grep -i -E 'ld |linker|gnu ld|merge' || true
+        mkdir -p out
+        link() {
+          # $1: variant name, rest: linker options
+          local name=$1; shift
+          : > cabal.project.local
+          if [ '${{ matrix.split }}' = true ]; then
+            printf 'package *\n  ghc-options: -split-sections\n' >> cabal.project.local
+          fi
+          if [ $# -gt 0 ]; then
+            printf 'package pandoc-cli\n  ghc-options: %s\n' "$*" >> cabal.project.local
+          fi
+          cat cabal.project.local
+          rm -f "$(cabal list-bin $OPTS pandoc-cli | tr -d '\r' | cygpath -u -f -)"
+          cabal build $OPTS pandoc-cli || return 1
+          cp "$(cabal list-bin $OPTS pandoc-cli | tr -d '\r' | cygpath -u -f -)" "out/$name.exe"
+          ls -l "out/$name.exe"
+        }
+        if [ '${{ matrix.split }}' = true ]; then
+          link split-gc -optl-s -optl-Wl,--gc-sections
+          link split-gc-icf -optl-s -optl-Wl,--gc-sections -optl-Wl,--icf=all || echo "icf link failed"
+          link split-gc-safeicf -optl-s -optl-Wl,--gc-sections -optl-Wl,--icf=safe || echo "safe icf link failed"
+        else
+          link plain
+          link strip -optl-s
+        fi
+    - name: Sizes
+      run: |
+        for f in out/*.exe; do
+          echo "$(basename $f) $(stat -c %s $f) gzip $(gzip -9 -c $f | wc -c)"
+        done | tee out/sizes.txt
+        for f in out/*.exe; do echo "== $f"; objdump -h $f | awk '$2 ~ /^\./ {print $2, $3}'; done | tee out/sections.txt
+    - name: Compare conversions
+      run: |
+        export SOURCE_DATE_EPOCH=1700000000
+        for exe in out/*.exe; do
+          n=$(basename $exe .exe)
+          for i in MANUAL.txt README.md test/testsuite.txt test/pipe-tables.txt test/lhs-test.markdown \
+                   test/writer.html5 test/writer.latex test/writer.rst test/writer.docbook5 test/writer.org \
+                   test/writer.typst test/writer.mediawiki test/docx/*.docx test/epub/*.epub; do
+            [ -f "$i" ] || continue
+            for t in html5 latex native json typst docx epub; do
+              h=$($exe "$i" -t $t -o - 2>/dev/null | md5sum | cut -c1-32) || true
+              echo "$i $t $h"
+            done
+          done > out/$n.hashes
+          wc -l out/$n.hashes
+        done
+        for t in 1 2 3; do for exe in out/*.exe; do
+          s=$(date +%s%N); for k in 1 2 3 4 5 6 7 8 9 10; do $exe MANUAL.txt -t html5 -o /dev/null; done
+          e=$(date +%s%N); echo "$(basename $exe) $(( (e-s)/10000000 )) ms"
+        done; done | tee out/times.txt
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: ${{ matrix.name }}
+        path: out
+        retention-days: 14
+    - name: Test suite
+      if: matrix.split
+      run: |
+        printf 'package *\n  ghc-options: -split-sections\npackage pandoc\n  ghc-options: -optl-s -optl-Wl,--gc-sections -optl-Wl,--icf=all\n' > cabal.project.local
+        cabal test $OPTS pandoc
