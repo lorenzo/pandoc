@@ -1,0 +1,30 @@
+name: arm64 dead strip experiment
+on:
+  push:
+    branches: [arm64-dead-strip-experiment]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+        script: [phase1, phase2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: haskell-actions/setup@v2
+        with:
+          ghc-version: '9.12.5'
+          cabal-version: latest
+      - run: ./${{ matrix.script }}.sh 2>&1 | tee ${{ matrix.script }}.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.script }}-${{ matrix.os }}
+          path: |
+            *.log
+            out
+            out2
