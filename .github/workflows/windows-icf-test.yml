@@ -80,7 +80,7 @@ jobs:
                    test/writer.typst test/writer.mediawiki test/docx/*.docx test/epub/*.epub; do
             [ -f "$i" ] || continue
             for t in html5 latex native json typst docx epub; do
-              rc=0; $exe "$i" -t $t -o tmp.out 2>/dev/null || rc=$?
+              rc=0; $exe "$i" -t $t -M identifier=fixed-id -o tmp.out 2>/dev/null || rc=$?
               echo "$i $t $rc $(md5sum < tmp.out | cut -c1-32)"
               rm -f tmp.out; : > tmp.out
             done
@@ -108,14 +108,17 @@ jobs:
         . ./helpers.sh
         project pandoc -optl-s -optl-Wl,--gc-sections
         cabal build $OPTS test-pandoc
-        # Building the tests can regenerate the library archive.
-        share_names
-        rm -f "$(bin test-pandoc)"
-        cabal build $OPTS test-pandoc
         ls -l "$(bin test-pandoc)"
         project pandoc -optl-s -optl-Wl,--gc-sections -optl-Wl,--icf=all
-        rm -f "$(bin test-pandoc)"
-        cabal build $OPTS test-pandoc
-        share_names
+        # Building can regenerate objects with the old names. Rename and
+        # relink until there is nothing left to rename.
+        for k in 1 2 3 4; do
+          r=$(share_names); echo "$r"
+          case $r in "renamed 0 "*) [ $k -gt 1 ] && break;; esac
+          rm -f "$(bin test-pandoc)"
+          echo "-- relink $k" >> test/test-pandoc.hs
+          cabal build $OPTS test-pandoc
+        done
         ls -l "$(bin test-pandoc)"
         cabal test $OPTS test-pandoc --test-show-details=direct
+        share_names
